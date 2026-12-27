@@ -457,6 +457,41 @@ class EngineTests(unittest.TestCase):
             release.set()
             analyzer.close()
 
+    def test_crashed_engine_is_replaced_once_for_an_unchanged_position(self):
+        for crashes, recovered in ((1, True), (2, False)):
+            with self.subTest(crashes=crashes):
+                reports = Queue()
+                instances = []
+
+                class Engine:
+                    def __init__(self):
+                        instances.append(self)
+                        self.closed = False
+
+                    def analyse(self, board, limit):
+                        if len(instances) <= crashes:
+                            raise chess.engine.EngineTerminatedError("engine process died")
+                        return {"pv": [next(iter(board.legal_moves))],
+                                "score": chess.engine.PovScore(chess.engine.Cp(0), chess.WHITE)}
+
+                    def close(self):
+                        self.closed = True
+
+                    quit = close
+
+                analyzer = PracticeEngine(reports.put, engine_factory=Engine)
+                try:
+                    analyzer.set_enabled(True)
+                    analyzer.submit(chess.STARTING_FEN, fresh_until=time.monotonic() + 5)
+                    self.assertIsNone(reports.get(timeout=2).move)
+                    result = reports.get(timeout=2)
+                    self.assertEqual(result.move is not None, recovered)
+                    self.assertEqual("connection failed" in result.text, not recovered)
+                    self.assertEqual(len(instances), 2)
+                    self.assertTrue(instances[0].closed)
+                finally:
+                    analyzer.close()
+
     def test_persistent_engine_discards_replaced_and_disabled_results(self):
         started = Event()
         release = Event()

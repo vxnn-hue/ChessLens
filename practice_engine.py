@@ -123,10 +123,20 @@ class PracticeEngine:
                     if board.is_game_over():
                         result = EngineResult(handled, "Game complete")
                     else:
-                        if engine is None:
-                            engine = self.engine_factory()
-                        started = time.perf_counter()
-                        info = engine.analyse(board, chess.engine.Limit(time=0.1))
+                        # An unchanged board never asks again, so replace a crashed
+                        # engine once here instead of waiting for the next move.
+                        for final in (False, True):
+                            if engine is None:
+                                engine = self.engine_factory()
+                            started = time.perf_counter()
+                            try:
+                                info = engine.analyse(board, chess.engine.Limit(time=0.1))
+                                break
+                            except chess.engine.EngineTerminatedError:
+                                engine.close()
+                                engine = None
+                                if final:
+                                    raise
                         elapsed = (time.perf_counter() - started) * 1000
                         result = validated_result(board, info, handled, elapsed)
                 except (chess.engine.EngineError, TimeoutError) as error:
